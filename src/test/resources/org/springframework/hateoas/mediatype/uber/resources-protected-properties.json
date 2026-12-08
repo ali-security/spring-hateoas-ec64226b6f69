@@ -1,0 +1,29 @@
+{
+  "uber" : {
+    "version" : "1.0",
+    "data" : [ {
+      "rel" : [ "self" ],
+      "url" : "/users"
+    }, {
+      "data" : [ {
+        "rel" : [ "self" ],
+        "url" : "/users/1"
+      }, {
+        "name" : "user",
+        "data" : [ {
+          "name" : "username",
+          "value" : "user"
+        }, {
+          "name" : "role",
+          "value" : "ADMIN"
+        }, {
+          "name" : "password",
+          "value" : "secret"
+        }, {
+          "name" : "internalId",
+          "value" : "4711"
+        } ]
+      } ]
+    } ]
+  }
+}

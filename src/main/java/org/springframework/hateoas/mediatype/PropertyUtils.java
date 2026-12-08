@@ -22,6 +22,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -62,6 +63,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonProperty.Access;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.DeserializationConfig;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * @author Greg Turnquist
@@ -93,28 +97,73 @@ public class PropertyUtils {
 		}
 	}
 
+	private static class DefaultJacksonConfiguration {
+
+		static final DeserializationConfig CONFIG = new ObjectMapper().getDeserializationConfig();
+	}
+
 	public static Map<String, Object> extractPropertyValues(@Nullable Object object) {
 		return extractPropertyValues(object, true);
 	}
 
+	/**
+	 * Creates a new instance of the given type and populates it with the given properties. Only properties exposed for
+	 * deserialization by a default Jackson {@link ObjectMapper} configuration are considered.
+	 *
+	 * @param clazz must not be {@literal null}.
+	 * @param properties must not be {@literal null}.
+	 * @return
+	 * @see #createObjectFromProperties(BeanDescription, Map)
+	 */
 	public static <T> T createObjectFromProperties(Class<T> clazz, Map<String, Object> properties) {
 
-		T obj = BeanUtils.instantiateClass(clazz);
+		DeserializationConfig config = DefaultJacksonConfiguration.CONFIG;
+		BeanDescription description = config.introspect(config.constructType(clazz));
 
-		properties.forEach((key, value) -> {
-			Optional.ofNullable(BeanUtils.getPropertyDescriptor(clazz, key)) //
-					.ifPresent(property -> {
+		return createObjectFromProperties(description, properties);
+	}
 
-						try {
+	/**
+	 * Creates a new instance of the type described by the given {@link BeanDescription} and populates it with the given
+	 * properties. Only properties Jackson considers for deserialization are populated, so that Jackson customizations
+	 * like {@link JsonIgnore} or {@link JsonProperty} are honored.
+	 *
+	 * @param description must not be {@literal null}.
+	 * @param properties must not be {@literal null}.
+	 * @return
+	 */
+	@SuppressWarnings("unchecked")
+	public static <T> T createObjectFromProperties(BeanDescription description, Map<String, Object> properties) {
 
-							Method writeMethod = property.getWriteMethod();
-							ReflectionUtils.makeAccessible(writeMethod);
-							writeMethod.invoke(obj, value);
+		Class<?> clazz = description.getBeanClass();
+		T obj = (T) BeanUtils.instantiateClass(clazz);
 
-						} catch (IllegalAccessException | InvocationTargetException e) {
-							throw new RuntimeException(e);
-						}
-					});
+		Map<String, PropertyDescriptor> descriptors = getPropertyDescriptorMap(clazz);
+
+		description.findProperties().forEach(it -> {
+
+			if (!properties.containsKey(it.getName())) {
+				return;
+			}
+
+			PropertyDescriptor descriptor = descriptors.get(it.getInternalName());
+
+			if (descriptor != null) {
+
+				Method writeMethod = descriptor.getWriteMethod();
+
+				if (writeMethod == null) {
+					return;
+				}
+
+				ReflectionUtils.makeAccessible(writeMethod);
+
+				try {
+					writeMethod.invoke(obj, properties.get(it.getName()));
+				} catch (IllegalAccessException | InvocationTargetException e) {
+					throw new RuntimeException(e);
+				}
+			}
 		});
 
 		return obj;
@@ -249,6 +298,37 @@ public class PropertyUtils {
 				.filter(descriptor -> !descriptorToBeIgnoredByJackson(type, descriptor))
 				.filter(descriptor -> !toBeIgnoredByJackson(type, descriptor.getName()))
 				.filter(descriptor -> !readerIsToBeIgnoredByJackson(descriptor));
+	}
+
+	private static Map<String, PropertyDescriptor> getPropertyDescriptorMap(Class<?> type) {
+
+		return Arrays.stream(BeanUtils.getPropertyDescriptors(type))
+				.filter(descriptor -> !FIELDS_TO_IGNORE.contains(descriptor.getName()))
+				.filter(descriptor -> !descriptorToBeIgnoredByJackson(type, descriptor))
+				.filter(descriptor -> !toBeIgnoredByJackson(type, descriptor.getName()))
+				.filter(descriptor -> !readerIsToBeIgnoredByJackson(descriptor))
+				.filter(descriptor -> !declaredReadOnlyByJackson(type, descriptor))
+				.collect(Collectors.toMap(PropertyDescriptor::getName, Function.identity()));
+	}
+
+	/**
+	 * Check if a given {@link PropertyDescriptor} is declared {@link Access#READ_ONLY} via {@link JsonProperty} on the
+	 * field or either of the accessors.
+	 *
+	 * @param clazz
+	 * @param descriptor
+	 * @return
+	 */
+	private static boolean declaredReadOnlyByJackson(Class<?> clazz, PropertyDescriptor descriptor) {
+
+		Field field = ReflectionUtils.findField(clazz, descriptor.getName());
+
+		return Stream.of(field, descriptor.getReadMethod(), descriptor.getWriteMethod()) //
+				.filter(Objects::nonNull) //
+				.map(MergedAnnotations::from) //
+				.map(it -> it.get(JsonProperty.class)) //
+				.filter(MergedAnnotation::isPresent) //
+				.anyMatch(it -> Access.READ_ONLY.equals(it.getEnum("access", Access.class)));
 	}
 
 	/**

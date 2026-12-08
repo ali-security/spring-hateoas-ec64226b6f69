@@ -1,0 +1,22 @@
+{
+  "collection" : {
+    "version" : "1.0",
+    "href" : "localhost",
+    "items" : [ {
+      "href" : "localhost",
+      "data" : [ {
+        "name" : "username",
+        "value" : "user"
+      }, {
+        "name" : "role",
+        "value" : "ADMIN"
+      }, {
+        "name" : "password",
+        "value" : "secret"
+      }, {
+        "name" : "internalId",
+        "value" : "4711"
+      } ]
+    } ]
+  }
+}

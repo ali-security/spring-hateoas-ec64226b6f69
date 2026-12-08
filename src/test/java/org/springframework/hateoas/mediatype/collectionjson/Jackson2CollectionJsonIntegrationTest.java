@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
@@ -37,6 +38,10 @@ import org.springframework.hateoas.PagedModel;
 import org.springframework.hateoas.RepresentationModel;
 import org.springframework.hateoas.mediatype.hal.SimplePojo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty.Access;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
 /**
@@ -224,6 +229,50 @@ class Jackson2CollectionJsonIntegrationTest {
 		assertThat(result).isEqualTo(setupAnnotatedPagedResources());
 	}
 
+	@Test
+	void honorsJsonIgnoresOnDeserialization() {
+
+		EntityModel<TextIgnored> model = mapper.readFile("resource-support-pojo.json", EntityModel.class,
+				TextIgnored.class);
+
+		TextIgnored content = model.getContent();
+
+		assertThat(content.getNumber()).isNotNull();
+		assertThat(content.getText()).isNull();
+	}
+
+	@Test
+	void doesNotWriteReadOnlyPropertiesOnDeserialization() {
+
+		EntityModel<UserProfile> model = mapper.readFile("resource-protected-properties.json", EntityModel.class,
+				UserProfile.class);
+
+		UserProfile content = model.getContent();
+
+		assertThat(content.getUsername()).isEqualTo("user");
+		assertThat(content.getRole()).isNull();
+
+		CollectionModel<EntityModel<UserProfile>> collection = mapper.readFile("resource-protected-properties.json",
+				CollectionModel.class, EntityModel.class, UserProfile.class);
+
+		assertThat(collection.getContent()).hasSize(1).allSatisfy(it -> {
+
+			assertThat(it.getContent().getUsername()).isEqualTo("user");
+			assertThat(it.getContent().getRole()).isNull();
+		});
+	}
+
+	@Test
+	void doesNotWriteJacksonProtectedPropertiesOfRepresentationModelOnDeserialization() {
+
+		AccountModel model = mapper.readFile("resource-protected-properties.json", AccountModel.class);
+
+		assertThat(model.getUsername()).isEqualTo("user");
+		assertThat(model.getRole()).isNull();
+		assertThat(model.getPassword()).isNull();
+		assertThat(model.getInternalId()).isNull();
+	}
+
 	private static CollectionModel<EntityModel<SimplePojo>> setupAnnotatedPagedResources() {
 
 		List<EntityModel<SimplePojo>> content = new ArrayList<>();
@@ -235,6 +284,7 @@ class Jackson2CollectionJsonIntegrationTest {
 
 	@Data
 	@EqualsAndHashCode(callSuper = true)
+	@Getter(onMethod = @__(@JsonProperty))
 	@NoArgsConstructor
 	@AllArgsConstructor
 	public static class ResourceWithAttributes extends RepresentationModel<ResourceWithAttributes> {
@@ -242,4 +292,33 @@ class Jackson2CollectionJsonIntegrationTest {
 		private String attribute;
 	}
 
+	@Data
+	public static class TextIgnored {
+
+		private @Getter(onMethod = @__(@JsonProperty)) Integer number;
+		private String text;
+
+		@JsonIgnore
+		public void setText(String text) {
+			this.text = text;
+		}
+	}
+
+	@Data
+	public static class UserProfile {
+
+		private @Getter(onMethod = @__(@JsonProperty)) String username;
+		private @JsonProperty(access = Access.READ_ONLY) String role;
+	}
+
+	@Data
+	@EqualsAndHashCode(callSuper = true)
+	@JsonIgnoreProperties("internalId")
+	public static class AccountModel extends RepresentationModel<AccountModel> {
+
+		private @Getter(onMethod = @__(@JsonProperty)) String username;
+		private @Getter(onMethod = @__(@JsonProperty)) String internalId;
+		private @JsonIgnore String password;
+		private @JsonProperty(access = Access.READ_ONLY) String role;
+	}
 }

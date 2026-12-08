@@ -26,6 +26,7 @@ import lombok.Value;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.util.AbstractMap.SimpleEntry;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -57,6 +58,10 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonProperty.Access;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.DeserializationConfig;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * @author Greg Turnquist
@@ -225,6 +230,49 @@ class PropertyUtilsTest {
 		});
 	}
 
+	@Test
+	void createsObjectHonoringJacksonCustomizations() {
+
+		DeserializationConfig config = new ObjectMapper().getDeserializationConfig();
+		BeanDescription description = config.introspect(config.constructType(ProtectedAccount.class));
+
+		ProtectedAccount account = PropertyUtils.createObjectFromProperties(description, getProtectedAccountProperties());
+
+		assertProtectedPropertiesNotWritten(account);
+	}
+
+	@Test
+	void createsObjectHonoringJacksonCustomizationsForType() {
+
+		ProtectedAccount account = PropertyUtils.createObjectFromProperties(ProtectedAccount.class,
+				getProtectedAccountProperties());
+
+		assertProtectedPropertiesNotWritten(account);
+	}
+
+	private static Map<String, Object> getProtectedAccountProperties() {
+
+		Map<String, Object> properties = new HashMap<>();
+		properties.put("username", "user");
+		properties.put("role", "ADMIN");
+		properties.put("password", "secret");
+		properties.put("internalId", "4711");
+		properties.put("admin", true);
+		properties.put("internalName", "internal");
+
+		return properties;
+	}
+
+	private static void assertProtectedPropertiesNotWritten(ProtectedAccount account) {
+
+		assertThat(account.getUsername()).isEqualTo("user");
+		assertThat(account.getRole()).isNull();
+		assertThat(account.getPassword()).isNull();
+		assertThat(account.getInternalId()).isNull();
+		assertThat(account.isAdmin()).isFalse();
+		assertThat(account.getInternalName()).isNull();
+	}
+
 	@Data
 	@AllArgsConstructor
 	@JsonIgnoreProperties({ "ignoreThisProperty" })
@@ -321,6 +369,23 @@ class PropertyUtilsTest {
 	@Value
 	static class JacksonCustomizations {
 		@JsonProperty("renamed") String property;
+	}
+
+	@Data
+	@JsonIgnoreProperties("internalId")
+	static class ProtectedAccount {
+
+		private String username;
+		private @JsonProperty(access = Access.READ_ONLY) String role;
+		private @JsonIgnore String password;
+		private String internalId;
+		private boolean admin;
+		private @JsonProperty("displayName") String internalName;
+
+		@JsonIgnore
+		public void setAdmin(boolean admin) {
+			this.admin = admin;
+		}
 	}
 
 	// Test fixtures
